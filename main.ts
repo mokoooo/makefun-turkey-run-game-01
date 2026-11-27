@@ -14,7 +14,7 @@
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -41,3 +41,38 @@ writeFileSync(
     game_path_max_bytes: 1000,
   }),
 );
+
+// Validate the output before handing it in, so a bad copy fails here loudly
+// instead of reaching the scorer: the kit's caps are at most 4 screenshots of at
+// most 256 KiB (262144 bytes) each, and game/index.html must be present.
+function fail(message) {
+  console.error(`output validation failed: ${message}`);
+  process.exit(1);
+}
+
+const gameIndex = join(out, 'game', 'index.html');
+if (!existsSync(gameIndex) || !statSync(gameIndex).isFile()) {
+  fail('game/index.html is missing from the output');
+}
+
+const shotDir = join(out, 'screenshots');
+const shots = existsSync(shotDir)
+  ? readdirSync(shotDir).filter((name) => !name.startsWith('.'))
+  : [];
+if (shots.length < 1 || shots.length > 4) {
+  fail(`expected 1-4 screenshots in the output, found ${shots.length}`);
+}
+for (const name of shots) {
+  const size = statSync(join(shotDir, name)).size;
+  if (size > 262144) {
+    fail(`screenshot ${name} is ${size} bytes, over the 262144-byte cap`);
+  }
+}
+
+const dossierPath = join(out, 'dossier.json');
+if (!existsSync(dossierPath)) fail('dossier.json is missing from the output');
+try {
+  JSON.parse(readFileSync(dossierPath, 'utf8'));
+} catch {
+  fail('dossier.json does not parse as JSON');
+}
